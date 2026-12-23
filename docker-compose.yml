@@ -2,21 +2,16 @@
 services:
   postgres:
     image: postgres:17
-    container_name: delivery-postgres
+    container_name: tomato-postgres
     restart: unless-stopped
     environment:
-      POSTGRES_USER: delivery
-      POSTGRES_PASSWORD: delivery_dev
-      POSTGRES_DB: delivery_db
+      POSTGRES_USER: tomato_user
+      POSTGRES_PASSWORD: tomato_pass
+      POSTGRES_DB: tomato_delivery
     ports:
       - "5432:5432"
     volumes:
-      - postgres_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U delivery -d delivery_db"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - tomato_postgres_data:/var/lib/postgresql/data
 
 volumes:
-  postgres_data:
+  tomato_postgres_data:
