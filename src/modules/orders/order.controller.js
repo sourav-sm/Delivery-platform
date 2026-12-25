@@ -3,6 +3,7 @@ import { createOrderSchema } from "./order.validation.js";
 import { createOrder } from "./order.service.js";
 import { updateOrderStatusSchema } from "./order.validation.js";
 import { updateOrderStatus } from "./order.service.js";
+import { getOrderById } from "./order.service.js";
 
 export const createOrderController = async (req, res, next) => {
   try {
@@ -79,12 +80,31 @@ export const updateOrderStatusController = async (
     const order = await updateOrderStatus({
       orderId: req.params.id,
       userId: req.user.userId,
+      role:req.user.role,
       status: validationResult.data.status,
     });
 
     return res.status(200).json({
       success: true,
       message: "Order status updated successfully",
+      data: order,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getOrderByIdController = async (req, res, next) => {
+  try {
+    const order = await getOrderById({
+      orderId: req.params.id,
+      userId: req.user.userId,
+      role: req.user.role,
+    });
+
+    return res.status(200).json({
+      success: true,
+      message: "Order fetched successfully",
       data: order,
     });
   } catch (error) {
