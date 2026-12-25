@@ -5,6 +5,7 @@ import morgan from "morgan";
 import authRoutes from "./modules/auth/auth.routes.js";
 import orderRoutes from "./modules/orders/order.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
+import riderRoutes from './modules/riders/rider.routes.js';
 
 const app = express();
 
@@ -25,6 +26,7 @@ app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/orders", orderRoutes);
 //required format
 app.use("/api/v1/orders", orderRoutes);
+app.use("/api/riders",riderRoutes);
 
 // Centralized error handler - MUST be last
 app.use(errorMiddleware);
