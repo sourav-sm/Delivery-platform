@@ -1,8 +1,28 @@
 
 import { prisma } from "../../config/db.js";
 import { redis } from "../../config/redis.js";
+import { getIO } from "../../realtime/socket.js";
 
 const RIDER_GEO_KEY = "riders:locations";
+
+//Calculate Straight-line distance using Haversine formula
+const calculateDistanceKm=(lat1,lon1,lat2,lon2)=>{
+    const toRadians=(degrees)=>(degrees*Math.PI)/180;
+    const R = 6371;
+
+  const dLat = toRadians(lat2 - lat1);
+  const dLon = toRadians(lon2 - lon1);
+
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRadians(lat1)) *
+      Math.cos(toRadians(lat2)) *
+      Math.sin(dLon / 2) ** 2;
+
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c;
+};
 
 export const updateRiderLocation = async ({
   riderId,
@@ -46,7 +66,14 @@ export const updateRiderLocation = async ({
       latitude,
       longitude,
       lastSeenAt: new Date(),
-      status:rider.activeOrderCount>0?"BUSY":"AVAILABLE",
+      status:
+        rider.activeOrderCount >= rider.capacity
+            ? "BUSY"
+            : rider.status === "OFFLINE"
+            ? "OFFLINE"
+            : rider.activeOrderCount > 0
+                ? "BUSY"
+                : "AVAILABLE",
     },
     select: {
       id: true,
@@ -56,6 +83,53 @@ export const updateRiderLocation = async ({
       lastSeenAt: true,
     },
   });
+
+  // 4. Find active orders assigned to this rider.
+  const activeOrders = await prisma.order.findMany({
+    where: {
+      assignedRiderId: riderId,
+      status: {
+        in: ["ACCEPTED", "READY", "PICKED_UP"],
+      },
+    },
+    select: {
+      id: true,
+      deliveryLat: true,
+      deliveryLng: true,
+      status: true,
+    },
+  });
+
+  // 5. Broadcast location and ETA to each order room.
+  if (activeOrders.length > 0) {
+    const io = getIO();
+
+    for (const order of activeOrders) {
+      const distanceKm = calculateDistanceKm(
+        latitude,
+        longitude,
+        Number(order.deliveryLat),
+        Number(order.deliveryLng)
+      );
+
+      // Initial approximate urban speed assumption: 25 km/h.
+      const estimatedMinutes = Math.max(
+        1,
+        Math.ceil((distanceKm / 25) * 60)
+      );
+
+      io.to(`order:${order.id}`).emit("rider_location_updated", {
+        orderId: order.id,
+        riderId,
+        latitude,
+        longitude,
+        distanceKm: Number(distanceKm.toFixed(2)),
+        etaMinutes: estimatedMinutes,
+        status: order.status,
+        updatedAt: updatedRider.lastSeenAt,
+      });
+    }
+  }
 
   return updatedRider;
 };

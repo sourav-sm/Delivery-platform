@@ -2,6 +2,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db.js";
 import { dispatchQueue } from "../dispatch/dispatch.queue.js";
+import { getIO } from "../../realtime/socket.js";
 
 const createError = (message, statusCode) => {
   const error = new Error(message);
@@ -380,25 +381,38 @@ export const updateOrderStatus = async ({
     }
   );
 
-  // 6. Queue asynchronous dispatch when READY
-  if (status === "READY") {
+  // 6. Broadcast order status after successful DB transaction.
+    const io = getIO();
+
+    io.to(`order:${orderId}`).emit("order_status_updated", {
+    orderId: updatedOrder.id,
+    status: updatedOrder.status,
+    updatedAt: updatedOrder.updatedAt,
+    });
+
+    console.log(
+    `Order status broadcasted: ${orderId} -> ${status}`
+    );
+
+// 7. Queue asynchronous dispatch when READY.
+    if (status === "READY") {
     await dispatchQueue.add(
-      "dispatch-order",
-      {
+        "dispatch-order",
+        {
         orderId,
-      },
-      {
+        },
+        {
         jobId: `dispatch-${orderId}`,
         removeOnComplete: true,
-      }
+        }
     );
 
     console.log(
-      `Dispatch job queued for order: ${orderId}`
+        `Dispatch job queued for order: ${orderId}`
     );
-  }
+    }
 
-  return updatedOrder;
+    return updatedOrder;
 };
 
 // ==========================================
