@@ -9,6 +9,8 @@ import riderRoutes from './modules/riders/rider.routes.js';
 import paymentRoutes from "./modules/payments/payment.routes.js";
 import supportRoutes from "./modules/support/support.routes.js";
 import evalRoutes from "./modules/eval/eval.routes.js";
+import swaggerUi from "swagger-ui-express";
+import { openapiSpecification } from "./config/swagger.js";
 
 const app = express();
 
@@ -39,6 +41,11 @@ app.use("/api/riders",riderRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/support", supportRoutes);
 app.use("/api/eval", evalRoutes);
+app.use(
+  "/docs",
+  swaggerUi.serve,
+  swaggerUi.setup(openapiSpecification)
+);
 
 // Centralized error handler - MUST be last
 app.use(errorMiddleware);
