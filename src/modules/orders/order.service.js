@@ -115,9 +115,18 @@ export const createOrder = async ({
         items: {
           create: orderItems,
         },
+
+        // Create pending payment atomically with the order
+        payment: {
+        create: {
+            amount: total,
+            status: "PENDING",
+        },
+        },
       },
       include: {
         items: true,
+        payment:true,
         restaurant: {
           select: {
             id: true,
@@ -258,6 +267,22 @@ export const updateOrderStatus = async ({
   const updatedOrder = await prisma.$transaction(
     async (tx) => {
       const now = new Date();
+
+  // Verify payment before restaurant accepts an order
+    if (role === "RESTAURANT" && status === "ACCEPTED") {
+    const payment = await tx.payment.findUnique({
+        where: {
+        orderId,
+        },
+    });
+
+    if (!payment || payment.status !== "SUCCESS") {
+        throw createError(
+        "Order cannot be accepted until payment is successful",
+        409
+        );
+    }
+}
 
       const result = await tx.order.updateMany({
         where: {

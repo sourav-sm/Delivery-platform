@@ -6,12 +6,19 @@ import authRoutes from "./modules/auth/auth.routes.js";
 import orderRoutes from "./modules/orders/order.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import riderRoutes from './modules/riders/rider.routes.js';
+import paymentRoutes from "./modules/payments/payment.routes.js";
 
 const app = express();
 
 app.use(helmet());
 app.use(cors());
-app.use(express.json());
+app.use(
+  express.json({
+    verify: (req, res, buf) => {
+      req.rawBody = Buffer.from(buf);
+    },
+  })
+);
 app.use(morgan("dev"));
 //health check
 app.get("/api/v1/health", (req, res) => {
@@ -27,6 +34,7 @@ app.use("/api/v1/orders", orderRoutes);
 //required format
 app.use("/api/orders", orderRoutes);
 app.use("/api/riders",riderRoutes);
+app.use("/api/payments", paymentRoutes);
 
 // Centralized error handler - MUST be last
 app.use(errorMiddleware);
