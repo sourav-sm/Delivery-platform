@@ -7,6 +7,8 @@ import orderRoutes from "./modules/orders/order.routes.js";
 import { errorMiddleware } from "./middlewares/error.middleware.js";
 import riderRoutes from './modules/riders/rider.routes.js';
 import paymentRoutes from "./modules/payments/payment.routes.js";
+import supportRoutes from "./modules/support/support.routes.js";
+import evalRoutes from "./modules/eval/eval.routes.js";
 
 const app = express();
 
@@ -35,6 +37,8 @@ app.use("/api/v1/orders", orderRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/riders",riderRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/support", supportRoutes);
+app.use("/api/eval", evalRoutes);
 
 // Centralized error handler - MUST be last
 app.use(errorMiddleware);

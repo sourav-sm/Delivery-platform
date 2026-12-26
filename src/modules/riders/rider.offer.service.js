@@ -1,8 +1,16 @@
 
 import { prisma } from "../../config/db.js";
 
-const MAX_RETRIES = 3;
+const MAX_RETRIES = 8;
 const RIDER_ONLINE_WINDOW_MS = 60 * 1000;
+
+const sleep = (ms) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const isRetryableConflict = (error) =>
+  error?.code === "P2034" ||
+  error?.cause?.originalCode === "40001" ||
+  error?.meta?.driverAdapterError?.cause?.originalCode === "40001";
 
 const createError = (message, statusCode) => {
   const error = new Error(message);
@@ -20,10 +28,7 @@ const validateRiderOwnership = async (tx, riderId, userId) => {
   }
 
   if (rider.userId !== userId) {
-    throw createError(
-      "You cannot access another rider's offers",
-      403
-    );
+    throw createError("You cannot access another rider's offers", 403);
   }
 
   return rider;
@@ -201,11 +206,15 @@ export const acceptRiderOffer = async ({
         }
       );
     } catch (error) {
-      if (error.code === "P2034" && attempt < MAX_RETRIES) {
+      if (isRetryableConflict(error) && attempt < MAX_RETRIES) {
+        const delay = Math.min(25 * 2 ** (attempt - 1), 400);
+        const jitter = Math.floor(Math.random() * 25);
+
+        await sleep(delay + jitter);
         continue;
       }
 
-      if (error.code === "P2034") {
+      if (isRetryableConflict(error)) {
         throw createError(
           "Concurrent assignment detected. Please retry.",
           409
@@ -226,11 +235,7 @@ export const getRiderOffers = async ({
   riderId,
   userId,
 }) => {
-  const rider = await validateRiderOwnership(
-    prisma,
-    riderId,
-    userId
-  );
+  await validateRiderOwnership(prisma, riderId, userId);
 
   const offers = await prisma.dispatchOffer.findMany({
     where: {
@@ -261,11 +266,7 @@ export const rejectRiderOffer = async ({
   offerId,
 }) => {
   // 1. Verify rider ownership
-  await validateRiderOwnership(
-    prisma,
-    riderId,
-    userId
-  );
+  await validateRiderOwnership(prisma, riderId, userId);
 
   // 2. Fetch offer
   const offer = await prisma.dispatchOffer.findUnique({
@@ -277,10 +278,7 @@ export const rejectRiderOffer = async ({
   }
 
   if (offer.status !== "PENDING") {
-    throw createError(
-      "Offer is no longer available",
-      409
-    );
+    throw createError("Offer is no longer available", 409);
   }
 
   const now = new Date();
@@ -327,6 +325,6 @@ export const rejectRiderOffer = async ({
   return {
     offerId,
     orderId: offer.orderId,
-    message: "Offer rejected successfully",
+    message: "Delivery offer rejected successfully",
   };
 };
