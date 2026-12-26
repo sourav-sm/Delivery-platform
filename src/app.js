@@ -25,7 +25,7 @@ app.get("/api/v1/health", (req, res) => {
 app.use("/api/v1/auth", authRoutes);
 app.use("/api/v1/orders", orderRoutes);
 //required format
-app.use("/api/v1/orders", orderRoutes);
+app.use("/api/orders", orderRoutes);
 app.use("/api/riders",riderRoutes);
 
 // Centralized error handler - MUST be last

@@ -1,13 +1,24 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../config/db.js";
+import { dispatchQueue } from "../dispatch/dispatch.queue.js";
+
+const createError = (message, statusCode) => {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
+};
+
+// ==========================================
+// CREATE ORDER
+// ==========================================
 
 export const createOrder = async ({
   customerId,
   idempotencyKey,
   payload,
 }) => {
-  // 1. Check whether this request was already processed
+  // 1. Check existing idempotent request
   const existingOrder = await prisma.order.findUnique({
     where: {
       customerId_idempotencyKey: {
@@ -27,7 +38,7 @@ export const createOrder = async ({
     };
   }
 
-  // 2. Verify that the restaurant exists and is active
+  // 2. Verify restaurant
   const restaurant = await prisma.restaurant.findFirst({
     where: {
       id: payload.restaurantId,
@@ -36,40 +47,37 @@ export const createOrder = async ({
   });
 
   if (!restaurant) {
-    const error = new Error("Restaurant not found or inactive");
-    error.statusCode = 404;
-    throw error;
+    throw createError("Restaurant not found or inactive", 404);
   }
 
-  // 3. Prevent duplicate menu item IDs in the request
-  const menuItemIds = payload.items.map((item) => item.menuItemId);
+  // 3. Prevent duplicate menu items
+  const menuItemIds = payload.items.map(
+    (item) => item.menuItemId
+  );
 
   if (new Set(menuItemIds).size !== menuItemIds.length) {
-    const error = new Error("Duplicate menu items are not allowed");
-    error.statusCode = 400;
-    throw error;
+    throw createError("Duplicate menu items are not allowed", 400);
   }
 
- 
-
-  // 4. Fetch actual menu items and prices from the database
+  // 4. Fetch actual menu items
   const menuItems = await prisma.menuItem.findMany({
     where: {
-      id: { in: menuItemIds },
+      id: {
+        in: menuItemIds,
+      },
       restaurantId: payload.restaurantId,
       isAvailable: true,
     },
   });
 
   if (menuItems.length !== payload.items.length) {
-    const error = new Error(
-      "One or more menu items are unavailable or invalid"
+    throw createError(
+      "One or more menu items are unavailable or invalid",
+      400
     );
-    error.statusCode = 400;
-    throw error;
   }
 
-  // 5. Calculate total using Prisma Decimal
+  // 5. Calculate order total
   let total = new Prisma.Decimal(0);
 
   const orderItems = payload.items.map((requestedItem) => {
@@ -79,7 +87,9 @@ export const createOrder = async ({
 
     const unitPrice = new Prisma.Decimal(menuItem.price);
 
-    total = total.plus(unitPrice.mul(requestedItem.quantity));
+    total = total.plus(
+      unitPrice.mul(requestedItem.quantity)
+    );
 
     return {
       menuItemId: menuItem.id,
@@ -89,7 +99,7 @@ export const createOrder = async ({
     };
   });
 
-  // 6. Create order and order items in one transaction
+  // 6. Create order
   try {
     const order = await prisma.order.create({
       data: {
@@ -121,7 +131,7 @@ export const createOrder = async ({
       created: true,
     };
   } catch (error) {
-    // 7. Handle concurrent requests using the same idempotency key
+    // 7. Handle concurrent idempotency requests
     if (error.code === "P2002") {
       const duplicateOrder = await prisma.order.findUnique({
         where: {
@@ -147,6 +157,9 @@ export const createOrder = async ({
   }
 };
 
+// ==========================================
+// UPDATE ORDER STATUS
+// ==========================================
 
 export const updateOrderStatus = async ({
   orderId,
@@ -154,8 +167,11 @@ export const updateOrderStatus = async ({
   role,
   status,
 }) => {
+  // 1. Fetch order
   const order = await prisma.order.findUnique({
-    where: { id: orderId },
+    where: {
+      id: orderId,
+    },
     include: {
       restaurant: true,
       assignedRider: true,
@@ -163,19 +179,23 @@ export const updateOrderStatus = async ({
   });
 
   if (!order) {
-    const error = new Error("Order not found");
-    error.statusCode = 404;
-    throw error;
+    throw createError("Order not found", 404);
   }
 
-  // Check actor permissions and ownership.
-  const isRestaurantOwner = order.restaurant.userId === userId;
-  const isAssignedRider = order.assignedRider?.userId === userId;
-  const isCustomer = order.customerId === userId;
+  // 2. Verify ownership
+  const isRestaurantOwner =
+    order.restaurant.userId === userId;
+
+  const isAssignedRider =
+    order.assignedRider?.userId === userId;
+
+  const isCustomer =
+    order.customerId === userId;
 
   let isAuthorized = false;
   let allowedNextStatus = null;
 
+  // Restaurant transitions
   if (role === "RESTAURANT" && isRestaurantOwner) {
     isAuthorized = true;
 
@@ -185,6 +205,7 @@ export const updateOrderStatus = async ({
     }[order.status];
   }
 
+  // Rider transitions
   if (role === "RIDER" && isAssignedRider) {
     isAuthorized = true;
 
@@ -194,16 +215,19 @@ export const updateOrderStatus = async ({
     }[order.status];
   }
 
-  // Customer can cancel only before restaurant acceptance.
+  // Customer cancellation
   if (role === "CUSTOMER" && isCustomer) {
     isAuthorized = true;
 
-    if (status === "CANCELLED" && order.status === "PLACED") {
+    if (
+      status === "CANCELLED" &&
+      order.status === "PLACED"
+    ) {
       allowedNextStatus = "CANCELLED";
     }
   }
 
-  // Admin can cancel an order before pickup.
+  // Admin cancellation
   if (role === "ADMIN") {
     isAuthorized = true;
 
@@ -216,93 +240,196 @@ export const updateOrderStatus = async ({
   }
 
   if (!isAuthorized) {
-    const error = new Error("You are not authorized to update this order");
-    error.statusCode = 403;
-    throw error;
+    throw createError(
+      "You are not authorized to update this order",
+      403
+    );
   }
 
   if (allowedNextStatus !== status) {
-    const error = new Error(
-      `Invalid status transition from ${order.status} to ${status}`
+    throw createError(
+      `Invalid status transition from ${order.status} to ${status}`,
+      409
     );
-    error.statusCode = 409;
-    throw error;
   }
 
-  // Atomic conditional update prevents two concurrent requests
-  // from successfully transitioning the same previous status.
-  const result = await prisma.order.updateMany({
-    where: {
-      id: orderId,
-      status: order.status,
-      ...(role === "RESTAURANT" && {
-        restaurant: { userId },
-      }),
-      ...(role === "RIDER" && {
-        assignedRider: { userId },
-      }),
-      ...(role === "CUSTOMER" && {
-        customerId: userId,
-      }),
-    },
-    data: {
-      status,
-      ...(status === "ACCEPTED" && {
-        acceptedAt: new Date(),
-      }),
-      ...(status === "READY" && {
-        readyAt: new Date(),
-      }),
-      ...(status === "PICKED_UP" && {
-        pickedUpAt: new Date(),
-      }),
-      ...(status === "DELIVERED" && {
-        deliveredAt: new Date(),
-      }),
-      ...(status === "CANCELLED" && {
-        cancelledAt: new Date(),
-      }),
-    },
-  });
+  // 3. Update order and rider capacity atomically
+  const updatedOrder = await prisma.$transaction(
+    async (tx) => {
+      const now = new Date();
 
-  if (result.count === 0) {
-    const error = new Error(
-      "Order status changed or update was rejected. Please fetch the latest order."
-    );
-    error.statusCode = 409;
-    throw error;
-  }
+      const result = await tx.order.updateMany({
+        where: {
+          id: orderId,
+          status: order.status,
 
-  return prisma.order.findUnique({
-    where: { id: orderId },
-    include: {
-      items: true,
-      restaurant: {
-        select: {
-          id: true,
-          name: true,
+          ...(role === "RESTAURANT" && {
+            restaurant: {
+              userId,
+            },
+          }),
+
+          ...(role === "RIDER" && {
+            assignedRider: {
+              userId,
+            },
+          }),
+
+          ...(role === "CUSTOMER" && {
+            customerId: userId,
+          }),
         },
-      },
+
+        data: {
+          status,
+
+          ...(status === "ACCEPTED" && {
+            acceptedAt: now,
+          }),
+
+          ...(status === "READY" && {
+            readyAt: now,
+          }),
+
+          ...(status === "PICKED_UP" && {
+            pickedUpAt: now,
+          }),
+
+          ...(status === "DELIVERED" && {
+            deliveredAt: now,
+          }),
+
+          ...(status === "CANCELLED" && {
+            cancelledAt: now,
+          }),
+        },
+      });
+
+      if (result.count !== 1) {
+        throw createError(
+          "Order status changed. Please retry.",
+          409
+        );
+      }
+
+      // 4. Release rider capacity after delivery or cancellation
+      if (
+        ["DELIVERED", "CANCELLED"].includes(status) &&
+        order.assignedRiderId
+      ) {
+        const rider = await tx.rider.findUnique({
+          where: {
+            id: order.assignedRiderId,
+          },
+        });
+
+        if (!rider || rider.activeOrderCount < 1) {
+          throw createError(
+            "Rider capacity data is inconsistent",
+            409
+          );
+        }
+
+        const remainingOrders =
+          rider.activeOrderCount - 1;
+
+        const isRecentlyActive =
+          rider.lastSeenAt &&
+          rider.lastSeenAt >=
+            new Date(Date.now() - 60 * 1000);
+
+        await tx.rider.update({
+          where: {
+            id: rider.id,
+          },
+
+          data: {
+            activeOrderCount: {
+              decrement: 1,
+            },
+
+            status: !isRecentlyActive
+              ? "OFFLINE"
+              : remainingOrders >= rider.capacity
+                ? "BUSY"
+                : "AVAILABLE",
+          },
+        });
+      }
+
+      // 5. Return updated order
+      return tx.order.findUnique({
+        where: {
+          id: orderId,
+        },
+
+        include: {
+          items: true,
+
+          restaurant: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
     },
-  });
+    {
+      isolationLevel: "Serializable",
+    }
+  );
+
+  // 6. Queue asynchronous dispatch when READY
+  if (status === "READY") {
+    await dispatchQueue.add(
+      "dispatch-order",
+      {
+        orderId,
+      },
+      {
+        jobId: `dispatch-${orderId}`,
+        removeOnComplete: true,
+      }
+    );
+
+    console.log(
+      `Dispatch job queued for order: ${orderId}`
+    );
+  }
+
+  return updatedOrder;
 };
 
-export const getOrderById = async ({ orderId, userId, role }) => {
+// ==========================================
+// GET ORDER BY ID
+// ==========================================
+
+export const getOrderById = async ({
+  orderId,
+  userId,
+  role,
+}) => {
   const order = await prisma.order.findUnique({
     where: {
       id: orderId,
     },
+
     include: {
       items: true,
+
       restaurant: {
         select: {
           id: true,
           name: true,
+          userId: true,
         },
       },
+
       assignedRider: {
         select: {
           id: true,
+          userId: true,
           status: true,
           latitude: true,
           longitude: true,
@@ -312,33 +439,40 @@ export const getOrderById = async ({ orderId, userId, role }) => {
   });
 
   if (!order) {
-    const error = new Error("Order not found");
-    error.statusCode = 404;
-    throw error;
+    throw createError("Order not found", 404);
   }
 
-  // Customers can only access their own orders.
-  if (role === "CUSTOMER" && order.customerId !== userId) {
-    const error = new Error("You are not allowed to access this order");
-    error.statusCode = 403;
-    throw error;
+  // Customer ownership
+  if (
+    role === "CUSTOMER" &&
+    order.customerId !== userId
+  ) {
+    throw createError(
+      "You are not allowed to access this order",
+      403
+    );
   }
 
-  // Restaurants can only access their own orders.
-  if (role === "RESTAURANT" && order.restaurant.userId !== userId) {
-    const error = new Error("You are not allowed to access this order");
-    error.statusCode = 403;
-    throw error;
+  // Restaurant ownership
+  if (
+    role === "RESTAURANT" &&
+    order.restaurant.userId !== userId
+  ) {
+    throw createError(
+      "You are not allowed to access this order",
+      403
+    );
   }
 
-  // Riders can only access orders assigned to them.
+  // Rider ownership
   if (
     role === "RIDER" &&
     order.assignedRider?.userId !== userId
   ) {
-    const error = new Error("You are not allowed to access this order");
-    error.statusCode = 403;
-    throw error;
+    throw createError(
+      "You are not allowed to access this order",
+      403
+    );
   }
 
   return order;
