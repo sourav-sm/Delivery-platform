@@ -26,15 +26,15 @@ Connect using a JWT and emit the join_order event with the orderId.
       `,
     },
 
-   servers: [
-    {
+    servers: [
+      {
         url: "https://tomato-api-server.onrender.com",
         description: "Render Production",
-    },
-    {
+      },
+      {
         url: "http://localhost:3000",
         description: "Local development",
-    },
+      },
     ],
 
     tags: [
@@ -60,7 +60,10 @@ Connect using a JWT and emit the join_order event with the orderId.
           type: "object",
           properties: {
             success: { type: "boolean", example: false },
-            message: { type: "string", example: "Validation failed" },
+            message: {
+              type: "string",
+              example: "Validation failed",
+            },
           },
         },
 
@@ -294,6 +297,122 @@ Connect using a JWT and emit the join_order event with the orderId.
     },
 
     paths: {
+      // ==========================================
+      // AUTHENTICATION
+      // ==========================================
+
+      "/api/v1/auth/register": {
+        post: {
+          tags: ["Authentication"],
+          summary: "Register a new customer",
+          description: "Creates a new customer account.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["name", "email", "password"],
+                  properties: {
+                    name: {
+                      type: "string",
+                      example: "Sourav",
+                    },
+                    email: {
+                      type: "string",
+                      format: "email",
+                      example: "sourav@example.com",
+                    },
+                    phone: {
+                      type: "string",
+                      example: "9876543210",
+                    },
+                    password: {
+                      type: "string",
+                      format: "password",
+                      minLength: 8,
+                      example: "password123",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            201: { description: "User registered successfully" },
+            400: { description: "Validation failed" },
+            409: { description: "Email already registered" },
+          },
+        },
+      },
+
+      "/api/v1/auth/login": {
+        post: {
+          tags: ["Authentication"],
+          summary: "Login user",
+          description: "Authenticates a user and returns a JWT.",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["email", "password"],
+                  properties: {
+                    email: {
+                      type: "string",
+                      format: "email",
+                      example: "sourav@example.com",
+                    },
+                    password: {
+                      type: "string",
+                      format: "password",
+                      example: "password123",
+                    },
+                  },
+                },
+              },
+            },
+          },
+          responses: {
+            200: { description: "Login successful; JWT returned" },
+            400: { description: "Validation failed" },
+            401: { description: "Invalid email or password" },
+          },
+        },
+      },
+
+      "/api/v1/auth/me": {
+        get: {
+          tags: ["Authentication"],
+          summary: "Get current authenticated user",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            200: { description: "User details retrieved" },
+            401: { description: "Unauthorized" },
+            404: { description: "User not found" },
+          },
+        },
+      },
+
+      "/api/v1/auth/admin-test": {
+        get: {
+          tags: ["Authentication"],
+          summary: "Test admin authorization",
+          description: "Accessible only to authenticated ADMIN users.",
+          security: [{ bearerAuth: [] }],
+          responses: {
+            200: { description: "Admin access granted" },
+            401: { description: "Unauthorized" },
+            403: { description: "Admin role required" },
+          },
+        },
+      },
+
+      // ==========================================
+      // ORDERS
+      // ==========================================
+
       "/api/orders": {
         post: {
           tags: ["Orders"],
@@ -325,9 +444,7 @@ Connect using a JWT and emit the join_order event with the orderId.
             },
           },
           responses: {
-            201: {
-              description: "Order created successfully",
-            },
+            201: { description: "Order created successfully" },
             200: {
               description: "Existing order returned for idempotent request",
             },
@@ -369,7 +486,7 @@ Connect using a JWT and emit the join_order event with the orderId.
           tags: ["Orders"],
           summary: "Update order status",
           description:
-            "Updates an order according to the order lifecycle and the authenticated user's role.",
+            "Updates an order according to the order lifecycle and authenticated user's role.",
           security: [{ bearerAuth: [] }],
           parameters: [
             {
@@ -399,6 +516,10 @@ Connect using a JWT and emit the join_order event with the orderId.
           },
         },
       },
+
+      // ==========================================
+      // RIDERS
+      // ==========================================
 
       "/api/riders/{id}/location": {
         post: {
@@ -547,12 +668,16 @@ Connect using a JWT and emit the join_order event with the orderId.
         },
       },
 
+      // ==========================================
+      // PAYMENTS
+      // ==========================================
+
       "/api/payments/webhook": {
         post: {
           tags: ["Payments"],
           summary: "Receive payment provider webhook",
           description:
-            "Verifies the HMAC-SHA256 signature using the timestamp and exact raw request body. Duplicate event IDs are acknowledged without reprocessing.",
+            'Verifies the HMAC-SHA256 signature using the timestamp and exact raw request body. Duplicate event IDs are acknowledged without reprocessing.',
           parameters: [
             {
               in: "header",
@@ -575,7 +700,9 @@ Connect using a JWT and emit the join_order event with the orderId.
             },
           },
           responses: {
-            200: { description: "Payment webhook processed or duplicate acknowledged" },
+            200: {
+              description: "Payment webhook processed or duplicate acknowledged",
+            },
             400: { description: "Invalid payload or amount" },
             401: { description: "Missing, expired or invalid signature" },
             404: { description: "Order or payment not found" },
@@ -583,6 +710,10 @@ Connect using a JWT and emit the join_order event with the orderId.
           },
         },
       },
+
+      // ==========================================
+      // EVALUATION
+      // ==========================================
 
       "/api/eval/actors": {
         post: {
@@ -616,6 +747,10 @@ Connect using a JWT and emit the join_order event with the orderId.
           },
         },
       },
+
+      // ==========================================
+      // SUPPORT
+      // ==========================================
 
       "/api/support/ask": {
         post: {
@@ -658,7 +793,9 @@ Connect using a JWT and emit the join_order event with the orderId.
           summary: "Get delayed orders for operations",
           security: [{ bearerAuth: [] }],
           responses: {
-            200: { description: "Delayed order classifications retrieved" },
+            200: {
+              description: "Delayed order classifications retrieved",
+            },
             401: { description: "Unauthorized" },
             403: { description: "Admin role required" },
           },
