@@ -26,11 +26,15 @@ Connect using a JWT and emit the join_order event with the orderId.
       `,
     },
 
-    servers: [
-      {
+   servers: [
+    {
+        url: "https://tomato-api-server.onrender.com",
+        description: "Render Production",
+    },
+    {
         url: "http://localhost:3000",
         description: "Local development",
-      },
+    },
     ],
 
     tags: [
